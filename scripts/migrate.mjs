@@ -1,5 +1,5 @@
 import { createClient } from '@libsql/client';
-import { migrar } from './migrations/001-remuneracoes.mjs';
+import { migrar } from './migration-runner.mjs';
 
 try {
 	process.loadEnvFile('.env');

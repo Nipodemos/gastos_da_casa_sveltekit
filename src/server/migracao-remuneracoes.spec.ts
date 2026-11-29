@@ -8,7 +8,7 @@ import { remult, SqlDatabase } from 'remult';
 import { TursoDataProvider } from 'remult/remult-turso';
 import { Pessoa } from '../shared/pessoa.model';
 import { PessoasController } from './pessoas.controller';
-import { migrar } from '../../scripts/migrations/001-remuneracoes.mjs';
+import { migrar } from '../../scripts/migration-runner.mjs';
 
 describe('migração explícita de remunerações', () => {
 	let client: Client;

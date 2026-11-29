@@ -95,6 +95,27 @@ Depois da publicação, confira os dados com as consultas abaixo e teste um mês
 
 O CLI manual não escolhe produção automaticamente a partir de `NODE_ENV`: sem `--production`, só aceita banco local `file:`. O gatilho do build só fornece essa opção no ambiente de produção da Vercel, conforme explicado acima. Nenhum dos scripts imprime URL ou token. Rodar novamente uma migração registrada não altera o histórico, nem recopia valores legados sobre correções posteriores. A execução faz parte da publicação, não do atendimento de requisições nem da inicialização de cada instância.
 
+## Criar as próximas migrações
+
+O runner descobre automaticamente os arquivos `.mjs` de `scripts/migrations/`, ordenados pelo número inicial. Não é necessário editar uma lista ou mudar o comando do build. Cada arquivo precisa ter um número único e nome como `002-descricao.mjs` (mínimo de três dígitos).
+
+Exemplo de uma próxima migração:
+
+```js
+// scripts/migrations/002-exemplo.mjs
+export async function aplicar(tx) {
+	await tx.execute("ALTER TABLE pessoas ADD COLUMN observacao TEXT DEFAULT '' NOT NULL");
+}
+```
+
+O exemplo é ilustrativo e não foi adicionado como migração real. O runner abre uma transação por arquivo, executa `aplicar(tx)` e registra o nome sem `.mjs` em `_migrations` na mesma transação. Não chame `commit`, `rollback` ou `close` no módulo; o runner cuida disso. Uma falha interrompe as próximas migrações e o build. As migrações anteriores que já concluíram permanecem aplicadas.
+
+Antes de executar qualquer migração, o runner valida nomes, números repetidos e a função exportada por todos os módulos. `--check` lista todas as pendências sem alterar o banco. Arquivos que não são `.mjs` são ignorados. Mantenha os módulos sem efeitos colaterais no topo: todo SQL deve ficar dentro de `aplicar`.
+
+Não edite nem renomeie migrações já aplicadas; crie um novo arquivo para corrigir ou evoluir o banco. A `001-remuneracoes.mjs` foi mantida intacta por compatibilidade com a primeira publicação e usa sua função legada `migrar`. O runner reconhece o mesmo registro `001-remuneracoes` já existente, portanto não copia os salários novamente.
+
+Esta descoberta encontra **scripts de migração escritos e adicionados ao repositório**. Ela não gera SQL automaticamente a partir de alterações nos modelos Remult.
+
 ## Se precisar voltar a versão
 
 - Se a migração falhar: mantenha a versão anterior e investigue o erro; não libere a versão nova. Uma nova tentativa é segura após resolver a causa.

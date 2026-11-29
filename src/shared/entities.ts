@@ -13,13 +13,20 @@
 import type { ClassType } from 'remult';
 import { Despesa } from './despesa.model';
 import { Pessoa } from './pessoa.model';
+import { RemuneracaoPessoa } from './remuneracao-pessoa.model';
 
 import { DespesaFixa } from './despesa-fixa.model';
 import { Usuario } from './usuario.model';
 
 // 📝 Array centralizado de todas as entidades do sistema
 // Adicione novas entidades aqui e elas serão automaticamente registradas
-export const entities: ClassType<unknown>[] = [Usuario, Despesa, Pessoa, DespesaFixa];
+export const entities: ClassType<unknown>[] = [
+	Usuario,
+	Despesa,
+	Pessoa,
+	DespesaFixa,
+	RemuneracaoPessoa
+];
 
 /**
  * Retorna a lista centralizada de entidades registradas no sistema.

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { createClient } from '@libsql/client';
+import { migrar } from './migrations/001-remuneracoes.mjs';
 
 try {
 	process.loadEnvFile('.env');
@@ -40,6 +41,8 @@ const mesAtual = hoje.getUTCMonth(); // 0-indexed
 const dataUtc = (ano, mesZeroBased, dia = 1) => Date.UTC(ano, mesZeroBased, dia);
 
 async function recriarTabelas() {
+	await client.execute('DROP TABLE IF EXISTS remuneracoesPessoas');
+	await client.execute('DROP TABLE IF EXISTS _migrations');
 	await client.execute('DROP TABLE IF EXISTS despesas');
 	await client.execute('DROP TABLE IF EXISTS despesasFixas');
 	await client.execute('DROP TABLE IF EXISTS pessoas');
@@ -118,7 +121,13 @@ async function popularDados() {
 
 	await client.execute({
 		sql: 'INSERT INTO usuarios (id, nome, senhaHash, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)',
-		args: [secundarioId, 'Casa Secundária', criarHashSenha(senhaSecundaria), agora + 1, agora + 1]
+		args: [
+			secundarioId,
+			'Casa Secundária',
+			criarHashSenha(senhaSecundaria),
+			agora + 1,
+			agora + 1
+		]
 	});
 
 	// 2. Pessoas (Admin)
@@ -204,9 +213,27 @@ async function popularDados() {
 	const fixasAdmin = [
 		{ id: randomUUID(), descricao: 'Aluguel', valor: 1800, diaVencimento: 5, ativa: true },
 		{ id: randomUUID(), descricao: 'Condomínio', valor: 420, diaVencimento: 10, ativa: true },
-		{ id: randomUUID(), descricao: 'Internet Fibra', valor: 119.9, diaVencimento: 12, ativa: true },
-		{ id: randomUUID(), descricao: 'Energia Elétrica', valor: 235.5, diaVencimento: 15, ativa: true },
-		{ id: randomUUID(), descricao: 'Água e Saneamento', valor: 98.4, diaVencimento: 18, ativa: true },
+		{
+			id: randomUUID(),
+			descricao: 'Internet Fibra',
+			valor: 119.9,
+			diaVencimento: 12,
+			ativa: true
+		},
+		{
+			id: randomUUID(),
+			descricao: 'Energia Elétrica',
+			valor: 235.5,
+			diaVencimento: 15,
+			ativa: true
+		},
+		{
+			id: randomUUID(),
+			descricao: 'Água e Saneamento',
+			valor: 98.4,
+			diaVencimento: 18,
+			ativa: true
+		},
 		{
 			id: randomUUID(),
 			descricao: 'Streaming (Pausado)',
@@ -379,4 +406,5 @@ async function popularDados() {
 
 await recriarTabelas();
 await popularDados();
+await migrar(client);
 client.close();

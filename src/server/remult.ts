@@ -1,4 +1,4 @@
-import { building, dev } from '$app/environment';
+import { dev } from '$app/environment';
 import type { RequestEvent } from '@sveltejs/kit';
 import { remultApi } from 'remult/remult-sveltekit';
 import type { UserInfo } from 'remult';
@@ -7,6 +7,7 @@ import { AUTH_SECRET } from '$env/static/private';
 import { entities } from '$shared/entities';
 
 import { DespesasController } from './despesas.controller';
+import { PessoasController } from './pessoas.controller';
 import { dataProvider } from './database';
 
 interface DadosJWT {
@@ -22,10 +23,11 @@ interface DadosJWT {
  * sem consultas extras ao banco ou recomputação de hash a cada request.
  */
 export const remultServer = remultApi({
-	controllers: [DespesasController],
+	controllers: [DespesasController, PessoasController],
 	entities,
 	dataProvider,
-	ensureSchema: dev || building,
+	// Produção e build dependem das migrações explícitas (npm run db:migrate).
+	ensureSchema: dev,
 	admin: 'admin',
 
 	getUser: async function (event: RequestEvent): Promise<UserInfo | undefined> {

@@ -18,10 +18,7 @@
 	 * Passado para o componente Pessoas para cálculo de contribuição.
 	 */
 	let totalDespesas: number = $derived(
-		(data.despesasJson as Array<{ valor?: number }>).reduce(
-			(acc, d) => acc + (d.valor ?? 0),
-			0
-		)
+		(data.despesasJson as Array<{ valor?: number }>).reduce((acc, d) => acc + (d.valor ?? 0), 0)
 	);
 
 	/**
@@ -165,7 +162,9 @@ Enviar para Banco Inter`;
 		<!-- Right Column: People & Contribution (Takes up 1/3 on large screens) -->
 		<Pessoas
 			{totalDespesas}
+			{mesAnoSelecionado}
 			pessoasIniciais={data.pessoasJson}
+			historicoInicial={data.historicoRemuneracoesJson}
 			bind:averageContribution
 			bind:pessoasInfo
 			bind:receitaTotal

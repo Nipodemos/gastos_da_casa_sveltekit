@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { remult } from 'remult';
 	import { Pessoa } from '../../../shared/pessoa.model';
+	import { RemuneracaoPessoa } from '$shared/remuneracao-pessoa.model';
+	import {
+		extrairRemuneracao,
+		obterRemuneracaoVigente,
+		remuneracaoZerada
+	} from '$shared/remuneracao';
+	import { PessoasController } from '../../../server/pessoas.controller';
+	import { invalidateAll } from '$app/navigation';
 	import { calcularValorInss } from '$lib/utils/inss';
 	import { Accordion, createToaster } from '@skeletonlabs/skeleton-svelte';
 	import type { PessoaCalculada } from '$lib/types';
@@ -13,13 +21,17 @@
 	 */
 	let {
 		totalDespesas,
+		mesAnoSelecionado,
 		pessoasIniciais = [],
+		historicoInicial = [],
 		averageContribution = $bindable(0),
 		pessoasInfo = $bindable([]),
 		receitaTotal = $bindable(0)
 	}: {
 		totalDespesas: number;
+		mesAnoSelecionado: string;
 		pessoasIniciais?: unknown[];
+		historicoInicial?: unknown[];
 		averageContribution?: number;
 		pessoasInfo?: PessoaCalculada[];
 		receitaTotal?: number;
@@ -29,6 +41,7 @@
 
 	/** Lista de pessoas cadastradas (hidratada do SSR e atualizável localmente) */
 	let pessoas: Pessoa[] = $derived(remult.repo(Pessoa).fromJson(pessoasIniciais));
+	let historico = $derived(remult.repo(RemuneracaoPessoa).fromJson(historicoInicial));
 
 	/** Indica se os dados estão sendo carregados */
 	let loading: boolean = $state(false);
@@ -43,6 +56,12 @@
 
 	/** A pessoa sendo editada, ou null se for uma nova pessoa */
 	let editingPessoa: Pessoa | null = $state(null);
+	let inicioVigencia = $state('');
+	let salvando = $state(false);
+	let erroSalvar = $state('');
+	let historicoDaPessoa = $derived(
+		historico.filter((registro) => registro.pessoaId === editingPessoa?.id)
+	);
 
 	/** O formulário da pessoa */
 	let pessoaForm: {
@@ -116,6 +135,8 @@
 	 */
 	function abrirModalNovaPessoa() {
 		editingPessoa = null;
+		inicioVigencia = mesAnoSelecionado;
+		erroSalvar = '';
 		pessoaForm = {
 			nome: '',
 			salarioBruto: 0,
@@ -134,6 +155,8 @@
 	 */
 	function abrirModalEditarPessoa(pessoa: Pessoa) {
 		editingPessoa = pessoa;
+		inicioVigencia = mesAnoSelecionado;
+		erroSalvar = '';
 		pessoaForm = {
 			nome: pessoa.nome,
 			salarioBruto: pessoa.salarioBruto,
@@ -146,29 +169,30 @@
 		showPessoaModal = true;
 	}
 
+	function carregarRemuneracaoDoInicio() {
+		if (!editingPessoa || !inicioVigencia) return;
+		const vigente = obterRemuneracaoVigente(historico, editingPessoa.id, inicioVigencia);
+		pessoaForm = {
+			nome: pessoaForm.nome,
+			...extrairRemuneracao(vigente ?? remuneracaoZerada)
+		};
+		erroSalvar = '';
+	}
+
 	/**
 	 * Salva a pessoa (nova ou editada) no banco de dados.
 	 */
 	async function salvarPessoa() {
+		if (salvando) return;
+		salvando = true;
+		erroSalvar = '';
 		try {
-			const repo = remult.repo(Pessoa);
-
+			const id = editingPessoa?.id ?? null;
+			const inicio = inicioVigencia;
+			const dados = { ...pessoaForm };
 			const promise = (async () => {
-				if (editingPessoa) {
-					const updatedPessoa = await repo.update(editingPessoa.id, { ...pessoaForm });
-					pessoas = pessoas.map((p) => (p.id === editingPessoa!.id ? updatedPessoa : p));
-				} else {
-					const newPessoa = await repo.insert({ ...pessoaForm });
-					pessoas = [...pessoas, newPessoa];
-				}
-
-				// Ordena por nome
-				pessoas = [...pessoas].sort((a, b) =>
-					a.nome.localeCompare(b.nome, 'pt-BR', {
-						sensitivity: 'base'
-					})
-				);
-
+				await PessoasController.salvarPessoa(id, dados.nome, inicio, dados);
+				await invalidateAll();
 				showPessoaModal = false;
 			})();
 
@@ -190,6 +214,12 @@
 			await promise;
 		} catch (error) {
 			console.error('Erro ao salvar pessoa:', error);
+			erroSalvar =
+				error && typeof error === 'object' && 'message' in error
+					? String(error.message)
+					: 'Não foi possível salvar. Tente novamente.';
+		} finally {
+			salvando = false;
 		}
 	}
 
@@ -198,12 +228,13 @@
 	 * @param {Pessoa} pessoa - A pessoa a ser excluída.
 	 */
 	async function excluirPessoa(pessoa: Pessoa) {
-		if (!confirm('Tem certeza que deseja excluir esta pessoa?')) return;
+		if (!confirm('Tem certeza que deseja excluir esta pessoa e todo o seu histórico salarial?'))
+			return;
 
 		try {
 			const promise = (async () => {
-				await remult.repo(Pessoa).delete(pessoa.id);
-				pessoas = pessoas.filter((p) => p.id !== pessoa.id);
+				await PessoasController.excluirPessoa(pessoa.id);
+				await invalidateAll();
 			})();
 
 			toaster.promise(promise, {
@@ -236,6 +267,11 @@
 		return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 	}
 
+	function formatarMes(mesAno: string): string {
+		const [ano, mes] = mesAno.split('-');
+		return `${mes}/${ano}`;
+	}
+
 	/**
 	 * Formata um valor numérico para porcentagem.
 	 * @param {number} value - O valor a ser formatado.
@@ -257,6 +293,9 @@
 				<i class="fa-solid fa-plus mr-2"></i> Adicionar Pessoa
 			</button>
 		</div>
+		<p class="text-sm text-surface-600-400">
+			Remuneração vigente em {formatarMes(mesAnoSelecionado)}.
+		</p>
 
 		<div class="space-y-4">
 			{#if loading}
@@ -430,67 +469,131 @@
 					salvarPessoa();
 				}}
 			>
-				<label class="label">
-					<span>Nome</span>
-					<input class="input" type="text" bind:value={pessoaForm.nome} required />
-				</label>
-				<label class="label">
-					<span>Salário Bruto (R$)</span>
-					<input
-						class="input"
-						type="number"
-						step="0.01"
-						bind:value={pessoaForm.salarioBruto}
-						required
-					/>
-				</label>
-				<label class="label">
-					<span>Bônus (R$)</span>
-					<input class="input" type="number" step="0.01" bind:value={pessoaForm.bonus} />
-				</label>
-				<label class="label">
-					<span>Taxa Alimentação (%)</span>
-					<input
-						class="input"
-						type="number"
-						step="0.01"
-						max="1"
-						bind:value={pessoaForm.porcentagemTaxaAlimentacao}
-					/>
-					<span class="text-xs text-surface-700-300">Ex: 0.1 para 10%</span>
-				</label>
-				<label class="label">
-					<span>Taxa Passagem (%)</span>
-					<input
-						class="input"
-						type="number"
-						step="0.01"
-						max="1"
-						bind:value={pessoaForm.porcentagemTaxaPassagem}
-					/>
-					<span class="text-xs text-surface-700-300">Ex: 0.06 para 6%</span>
-				</label>
-				<label class="label">
-					<span>Valor Ticket Alimentação (R$)</span>
-					<input
-						class="input"
-						type="number"
-						step="0.01"
-						bind:value={pessoaForm.valorTicketAlimentacao}
-					/>
-				</label>
-				<label class="flex items-center space-x-2">
-					<input class="checkbox" type="checkbox" bind:checked={pessoaForm.clt} />
-					<span>CLT (Calcula INSS automaticamente)</span>
-				</label>
-				<div class="flex justify-end gap-2">
-					<button
-						type="button"
-						class="btn preset-outlined-surface-700-300"
-						onclick={() => (showPessoaModal = false)}>Cancelar</button
-					>
-					<button type="submit" class="btn preset-filled-primary-700-300">Salvar</button>
-				</div>
+				<fieldset class="space-y-4" disabled={salvando}>
+					<label class="label">
+						<span>Nome</span>
+						<input class="input" type="text" bind:value={pessoaForm.nome} required />
+					</label>
+					<label class="label">
+						<span>Válido a partir de</span>
+						<input
+							class="input"
+							type="month"
+							min="2000-01"
+							max="2100-12"
+							bind:value={inicioVigencia}
+							onchange={(event) => {
+								inicioVigencia = event.currentTarget.value;
+								carregarRemuneracaoDoInicio();
+							}}
+							required
+						/>
+					</label>
+					<p class="text-sm text-surface-600-400">
+						Salário, bônus, benefícios e descontos valerão a partir desse mês até a
+						próxima mudança cadastrada. Meses anteriores serão preservados. Você pode
+						agendar meses futuros. Ao trocar o mês, os valores vigentes nele são
+						carregados no formulário.
+					</p>
+					{#if historicoDaPessoa.length > 0}
+						<details class="space-y-2 text-sm">
+							<summary class="cursor-pointer font-medium"
+								>Mudanças cadastradas ({historicoDaPessoa.length})</summary
+							>
+							<p>
+								Selecione uma mudança para corrigir seus valores. Salvar no mesmo
+								mês substitui essa mudança.
+							</p>
+							<ul class="space-y-2">
+								{#each historicoDaPessoa as registro (registro.id)}
+									<li>
+										<button
+											type="button"
+											class="btn w-full justify-between preset-outlined-surface-700-300"
+											onclick={() => {
+												inicioVigencia = registro.inicio;
+												carregarRemuneracaoDoInicio();
+											}}
+										>
+											<span
+												>{registro.inicio === '2000-01'
+													? 'Valores iniciais'
+													: formatarMes(registro.inicio)}</span
+											>
+											<span>{formatarMoeda(registro.salarioBruto)}</span>
+										</button>
+									</li>
+								{/each}
+							</ul>
+						</details>
+					{/if}
+					<label class="label">
+						<span>Salário Bruto (R$)</span>
+						<input
+							class="input"
+							type="number"
+							step="0.01"
+							min="0"
+							bind:value={pessoaForm.salarioBruto}
+							required
+						/>
+					</label>
+					<label class="label">
+						<span>Bônus (R$)</span>
+						<input
+							class="input"
+							type="number"
+							step="0.01"
+							bind:value={pessoaForm.bonus}
+						/>
+					</label>
+					<label class="label">
+						<span>Taxa Alimentação (%)</span>
+						<input
+							class="input"
+							type="number"
+							step="0.01"
+							max="1"
+							bind:value={pessoaForm.porcentagemTaxaAlimentacao}
+						/>
+						<span class="text-xs text-surface-700-300">Ex: 0.1 para 10%</span>
+					</label>
+					<label class="label">
+						<span>Taxa Passagem (%)</span>
+						<input
+							class="input"
+							type="number"
+							step="0.01"
+							max="1"
+							bind:value={pessoaForm.porcentagemTaxaPassagem}
+						/>
+						<span class="text-xs text-surface-700-300">Ex: 0.06 para 6%</span>
+					</label>
+					<label class="label">
+						<span>Valor Ticket Alimentação (R$)</span>
+						<input
+							class="input"
+							type="number"
+							step="0.01"
+							bind:value={pessoaForm.valorTicketAlimentacao}
+						/>
+					</label>
+					<label class="flex items-center space-x-2">
+						<input class="checkbox" type="checkbox" bind:checked={pessoaForm.clt} />
+						<span>CLT (Calcula INSS automaticamente)</span>
+					</label>
+					{#if erroSalvar}<p role="alert" class="text-error-600-400">{erroSalvar}</p>{/if}
+					<div class="flex justify-end gap-2">
+						<button
+							type="button"
+							class="btn preset-outlined-surface-700-300"
+							onclick={() => (showPessoaModal = false)}>Cancelar</button
+						>
+						<button type="submit" class="btn preset-filled-primary-700-300"
+							>{salvando ? 'Salvando...' : 'Salvar'}</button
+						>
+					</div>
+				</fieldset>
 			</form>
 		</div>
 	</div>

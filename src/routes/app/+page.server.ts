@@ -1,7 +1,7 @@
 import { remult } from 'remult';
 import { Despesa } from '$shared/despesa.model';
-import { Pessoa } from '$shared/pessoa.model';
 import { DespesasController } from '../../server/despesas.controller';
+import { PessoasController } from '../../server/pessoas.controller';
 import type { PageServerLoad } from './$types';
 
 function resolverMesAno(dateParam: string | null) {
@@ -28,14 +28,13 @@ export const load: PageServerLoad = async ({ url }) => {
 
 	const [despesas, pessoas] = await Promise.all([
 		DespesasController.carregarDespesasDoMes(mes, ano),
-		remult.repo(Pessoa).find({
-			orderBy: { nome: 'asc' }
-		})
+		PessoasController.carregarPessoasDoMes(mesAnoSelecionado)
 	]);
 
 	return {
 		mesAnoSelecionado,
 		despesasJson: remult.repo(Despesa).toJson(despesas),
-		pessoasJson: remult.repo(Pessoa).toJson(pessoas)
+		pessoasJson: pessoas.pessoas,
+		historicoRemuneracoesJson: pessoas.historico
 	};
 };
